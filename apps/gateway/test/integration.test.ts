@@ -348,7 +348,7 @@ it("runs the actual phone JS against a local Hono relay, including replacement d
  const {db,app,device:ringToken,req}=await paired();
  const agentToken=publisher;
  const file=new URL("../../../watch/src/pkjs/index.js",import.meta.url);
- const examples=createRequire(file)("./examples.js");
+ const examples=createRequire(file)("../../examples.cjs");
  const callbacks:Record<string,Function>={};
  let screen:any, pending:Promise<void>|undefined;
  class XHR {
