@@ -310,6 +310,9 @@ describe("watch scenes",()=>{
   db.prepare("insert into rings (id,user_id,name,ingest_token_hash,created_at) values ('foreign','other','second',?,'now')").run(hashToken("secret",config.tokenPepper));
   expect((await req("publish",agentToken,{...card,ring:"foreign"})).status).toBe(404);
   expect((await req("publish",agentToken,{...card,ttl:0})).status).toBe(400);
+  for(const face of [{style:"x",context:"Train"},{style:"coast",weather:"x",context:"Wind"},{style:"comic",context:"x".repeat(23)}]){
+    expect((await req("publish",agentToken,{...card,face})).status).toBe(400);
+  }
   const send=async()=> (await (await req("publish",agentToken,card)).json() as {id:string}).id;
   const old=await send(),id=await send();
   expect(await (await req("now","secret")).json()).toBeNull();
@@ -364,15 +367,19 @@ it("runs the actual phone JS against a local Hono relay, including replacement d
  }
  await publish(0);callbacks.ready();await pending;
  expect(screen.SCENE).toContain("Gare de Lyon");
+ expect(screen).toMatchObject({STYLE:"comic",CONTEXT:"Gare de Lyon",COUNTDOWN:"yes"});
  const old=screen.ID;
  await publish(1);callbacks.appmessage({payload:{ID:old,PICK:0}});await pending;
  expect(screen.STATUS).toBe("Replaced");
  callbacks.ready();await pending;
+ expect(screen).toMatchObject({STYLE:"coast",COUNTDOWN:"",WEATHER:"clear"});
  expect(screen.A).toBe("More detail");
  callbacks.appmessage({payload:{ID:screen.ID,PICK:0}});await pending;
  expect(screen.STATUS).toBe("Queued");
  await publish(2);callbacks.ready();await pending;
  callbacks.appmessage({payload:{ID:screen.ID,VOICE:"Give me a summary"}});await pending;
  expect(screen.STATUS).toBe("Queued");
+ await publish(3);callbacks.ready();await pending;
+ expect(screen).toMatchObject({STYLE:"coast",WEATHER:"rain",COUNTDOWN:"yes"});
  db.close();
 });

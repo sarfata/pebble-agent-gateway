@@ -15,6 +15,7 @@ static void text(GContext *c,GRect r,GColor col,int f,const char *s){
  graphics_context_set_text_color(c,col);
  graphics_draw_text(c,s,fonts_get_system_font(fonts[f]),r,GTextOverflowModeTrailingEllipsis,GTextAlignmentCenter,NULL);
 }
+#include "faces.h"
 static bool active(void){return id[0] && until>(uint32_t)time(NULL);}
 static void draw(Layer *l,GContext *c){
  time_t t=time(NULL); char clock[12],mins[16];
@@ -27,6 +28,7 @@ static void draw(Layer *l,GContext *c){
  }
  if(FACE){
    snprintf(mins,sizeof(mins),"%lu",(unsigned long)(until-t+59)/60);
+   if(draw_face(c,clock,localtime(&t),title,mins))return;
    char *p=scene;
    while(*p){
      char *end=strchr(p,'\n'); if(!end)break; *end=0;
@@ -70,6 +72,12 @@ static void receive(DictionaryIterator *it,void *ctx){
  snprintf(id,sizeof(id),"%s",field(it,MESSAGE_KEY_ID));
  snprintf(title,sizeof(title),"%s",field(it,MESSAGE_KEY_TITLE));
  snprintf(scene,sizeof(scene),"%s",field(it,MESSAGE_KEY_SCENE));
+ if(FACE){
+   snprintf(style,sizeof(style),"%s",field(it,MESSAGE_KEY_STYLE));
+   snprintf(context,sizeof(context),"%s",field(it,MESSAGE_KEY_CONTEXT));
+   snprintf(weather,sizeof(weather),"%s",field(it,MESSAGE_KEY_WEATHER));
+   countdown=!strcmp(field(it,MESSAGE_KEY_COUNTDOWN),"yes");
+ }
  count=pick=0;
  for(int i=0;i<3;i++){
    const char *v=field(it,MESSAGE_KEY_A+i);

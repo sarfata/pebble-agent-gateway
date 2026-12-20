@@ -6,7 +6,9 @@ function paint(card){
   var a=row.slice(); a[0]=['box','text','clock','minutes'].indexOf(a[0]);a[5]=parseInt(a[5],16);
   return a.join(',')+'\n';
  }).join('');
- Pebble.sendAppMessage({ID:card.id,TITLE:card.title,A:card.choices[0],B:card.choices[1]||'',C:card.choices[2]||'',SCENE:rows,END:card.expires});
+ var face=card.face||{};
+ Pebble.sendAppMessage({STYLE:face.style||'',CONTEXT:face.context||'',WEATHER:face.weather||'clear',
+ COUNTDOWN:face.countdown?'yes':'',ID:card.id,TITLE:card.title,A:card.choices[0],B:card.choices[1]||'',C:card.choices[2]||'',SCENE:rows,END:card.expires});
 }
 function status(s){Pebble.sendAppMessage({STATUS:s});}
 function request(path,data,done){

@@ -12,6 +12,12 @@ const label = (n:number) => z.string().trim().min(1).max(n).regex(/^[ -~]+$/);
 const card = z.object({
   ring: label(60), title: label(38), choices: z.array(label(17)).min(1).max(3),
   ttl: z.number().int().min(60).max(7200),
+  face: z.object({
+    style: z.enum(["comic","coast"]),
+    context: label(22),
+    weather: z.enum(["clear","cloudy","rain"]).optional(),
+    countdown: z.boolean().optional()
+  }).strict().optional(),
   scene: z.array(z.tuple([z.enum(["box","text","clock","minutes"]),
     z.number().int().min(0).max(199), z.number().int().min(0).max(227),
     z.number().int().min(1).max(200), z.number().int().min(1).max(228),
