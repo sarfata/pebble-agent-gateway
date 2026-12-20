@@ -1,5 +1,5 @@
-var cfg=require('./config'),examples=require('./examples'),busy=false;
-function now(){return Math.floor(Date.now()/1000);}
+var cfg=require('./config'),busy=false;
+
 function paint(card){
  if(!card){Pebble.sendAppMessage({ID:'',END:0});return;}
  var rows=card.scene.map(function(row){
@@ -12,7 +12,8 @@ function paint(card){
 }
 function status(s){Pebble.sendAppMessage({STATUS:s});}
 function request(path,data,done){
- var token=localStorage.getItem('device');
+ var token=path==='pair'?data.code:localStorage.getItem('sarf-v3');
+ if(path==='pair')data={scope:cfg.face?'now':'reply'};
  if(!token){status('Pair on phone');return;}
  if(busy)return;
  busy=true;
@@ -30,21 +31,25 @@ function request(path,data,done){
  x.send(data?JSON.stringify(data):null);
 }
 function sync(){
- if(cfg.base)return request('now',null,paint);
- var c=examples[Math.floor(now()/10)%examples.length];if(c.expires)return; examples.forEach(function(item){item.expires=0;});c.id="demo";c.expires=now()+c.ttl;paint(c);
+ request('now',null,paint);
 }
-Pebble.addEventListener('ready',function(){sync();if(cfg.face)setInterval(sync,cfg.base?120000:1000);});
+Pebble.addEventListener('ready',function(){sync();if(cfg.face)setInterval(sync,120000);});
 Pebble.addEventListener('appmessage',function(e){
  var p=e.payload;
- if(!cfg.base)return status('Demo only');
+ if(cfg.face)return;
  var d={id:p.ID};
  if(p.VOICE)d.voice=p.VOICE;else d.choice=p.PICK;
  request('reply',d,function(r){status(r.queued?'Queued':'Not queued');});
 });
 Pebble.addEventListener('showConfiguration',function(){
- var page='<meta name="viewport" content="width=device-width"><h2>Sarf / '+cfg.base+'</h2><p>Dedicated watch token only</p><input type=password id=t><button onclick="location.href=\'pebblejs://close#\'+encodeURIComponent(document.getElementById(\'t\').value)">Pair</button>';
- Pebble.openURL('data:text/html;charset=utf-8,'+encodeURIComponent(page));
+ Pebble.openURL(cfg.base+'/watch/pair');
 });
 Pebble.addEventListener('webviewclosed',function(e){
- if(e.response && e.response!=='CANCELLED'){localStorage.setItem('device',decodeURIComponent(e.response).trim());sync();}
+ if(!e.response || e.response==='CANCELLED')return;
+ var code=e.response.trim();
+ if(!/^[a-zA-Z0-9_-]{16}$/.test(code))return status('Check pairing');
+ request('pair',{code:code},function(r){
+  localStorage.setItem('sarf-v3',r.token);
+  sync();
+ });
 });

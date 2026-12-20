@@ -297,50 +297,56 @@ describe("gateway integration", () => {
 });
 
 import { watchRoutes } from "../src/routes/watch.js";
-describe("watch scenes",()=>{
- it("isolates devices and queues one encrypted response to the publisher",async()=>{
-  const {db,config,agentToken,ringToken,keypair}=seed();
-  const app=watchRoutes(db,config,new DeliveryStreamHub(),()=>false);
-  const req=(path:string,token:string,data?:unknown)=>app.request("/"+path,{
+import { hashMessage } from "../src/services/crypto/token-hash.js";
+const publisher="publisher-for-testing";
+async function paired(){
+ const {db,config,ringToken,agentToken}=seed();
+ const {app,sweep}=watchRoutes(db,config,()=>false,hashMessage(publisher));
+ const req=(path:string,token:string,data?:unknown)=>app.request("/"+path,{
     method:data?"POST":"GET",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(data)});
-  const card={ring:"ring_test",title:"Train?",choices:["Later"],ttl:90,scene:[["clock",0,1,200,70,"ffffff",5,""]]};
-  expect((await req("now",agentToken)).status).toBe(401);
-  expect((await req("publish",ringToken,card)).status).toBe(401);
-  db.prepare("insert into users (id,email,password_hash,role,created_at) values ('other','b@example.com','hash','admin','now')").run();
-  db.prepare("insert into rings (id,user_id,name,ingest_token_hash,created_at) values ('foreign','other','second',?,'now')").run(hashToken("secret",config.tokenPepper));
-  expect((await req("publish",agentToken,{...card,ring:"foreign"})).status).toBe(404);
-  expect((await req("publish",agentToken,{...card,ttl:0})).status).toBe(400);
-  for(const face of [{style:"x",context:"Train"},{style:"coast",weather:"x",context:"Wind"},{style:"comic",context:"x".repeat(23)}]){
-    expect((await req("publish",agentToken,{...card,face})).status).toBe(400);
-  }
-  const send=async()=> (await (await req("publish",agentToken,card)).json() as {id:string}).id;
-  const old=await send(),id=await send();
-  expect(await (await req("now","secret")).json()).toBeNull();
-  expect(await (await req("now",ringToken)).json()).toMatchObject({id,title:"Train?"});
-  const reply=(id:string,choice:number)=>req("reply",ringToken,{id,choice});
-  expect((await reply(old,0)).status).toBe(409);
-  expect((await reply(id,2)).status).toBe(400);
-  expect((await reply(id,0)).status).toBe(202);
-  expect((await reply(id,0)).status).toBe(409);
-  const rows=db.prepare("select id from agent_deliveries").all() as {id:number}[];
-  expect(rows).toHaveLength(1);
-  const claimed=claimDelivery(db,config,{id:"agt_test",user_id:"usr_test",kind:"codex",name:"Codex"},rows[0].id);
-  if(claimed.status!==200)throw Error("claim");
-  expect(decryptEnvelope<any>(claimed.encrypted_payload,keypair.privateKey).transcript).toContain("Later");
-  const next=await send();
-  expect((await req("reply",ringToken,{id:next,voice:"In ten minutes"})).status).toBe(202);
-  await send();
-  vi.useFakeTimers();
-  try {vi.advanceTimersByTime(91000);expect(await (await req("now",ringToken)).json()).toBeNull();}finally{vi.useRealTimers();db.close();}
- });
+ const {code}=await (await req("invite",publisher,{})).json() as {code:string};
+ const pair=async(scope:string)=>(await (await req("pair",code,{scope})).json() as {token:string}).token;
+ return {db,app,sweep,req,code,ringToken,agentToken,face:await pair("now"),device:await pair("reply")};
+}
+it("isolates watch scopes, protects replies, expires and revokes",async()=>{
+ const {db,req,sweep,face,device,code,ringToken,agentToken}=await paired();
+ const card={title:"Train?",choices:["Later"],ttl:90,scene:[["clock",0,1,200,70,"ffffff",5,""]]};
+ for(const t of [ringToken,agentToken,publisher,code])expect((await req("now",t)).status).toBe(401);
+ for(const t of [device,face,agentToken,ringToken,code]){
+   expect((await req("publish",t,card)).status).toBe(401);
+   expect((await req("inbox",t)).status).toBe(401);
+ }
+ expect((await req("pair",code,{scope:"reply"})).status).toBe(401);
+ expect((await req("publish",publisher,{...card,ttl:0})).status).toBe(400);
+ expect((await req("publish",publisher,{...card,face:{style:"other"}})).status).toBe(400);
+ const send=async()=> (await (await req("publish",publisher,card)).json() as {id:string}).id;
+ const old=await send(),id=await send();
+ expect(await (await req("now",face)).json()).toMatchObject({id,title:"Train?"});
+ expect((await req("reply",face,{id,choice:0})).status).toBe(401);
+ expect((await req("reply",device,{id:old,choice:0})).status).toBe(409);
+ expect((await req("reply",device,{id,choice:2})).status).toBe(400);
+ expect((await req("reply",device,{id,choice:0})).status).toBe(202);
+ expect((await req("reply",device,{id,choice:0})).status).toBe(409);
+ expect(JSON.stringify(db.prepare("select * from watch_inbox").all())).not.toContain("Later");
+ expect(db.prepare("select id from agent_deliveries").all()).toHaveLength(0);
+ expect(await (await req("inbox",publisher)).json()).toMatchObject({untrustedReplies:[{id,answer:"Later"}]});
+ expect(await (await req("ack",publisher,{id})).json()).toEqual({removed:1});
+ await send();
+ vi.useFakeTimers();
+ try {
+   vi.advanceTimersByTime(91000); sweep();
+   expect(await (await req("now",device)).json()).toBeNull();
+   await req("revoke",publisher,{});
+   expect((await req("now",device)).status).toBe(401);
+ }finally{vi.useRealTimers();db.close();}
 });
 
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { createRequire } from "node:module";
 it("runs the actual phone JS against a local Hono relay, including replacement during reply",async()=>{
- const {db,config,agentToken,ringToken}=seed();
- const app=watchRoutes(db,config,new DeliveryStreamHub(),()=>false);
+ const {db,app,device:ringToken,req}=await paired();
+ const agentToken=publisher;
  const file=new URL("../../../watch/src/pkjs/index.js",import.meta.url);
  const examples=createRequire(file)("./examples.js");
  const callbacks:Record<string,Function>={};

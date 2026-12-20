@@ -29,3 +29,5 @@ primary_region = "iad"
   DELETE_PAYLOAD_ON_CLAIM = "false"
   DEBUG_RETENTION = "false"
   NTFY_ALLOWED_HOSTS = "ntfy.sh"
+  # Verifier only; isolated watch mailbox, no gateway account access.
+  WATCH_PUBLISHER_SHA256 = "38fd614163675175bf43eaddb42d71b719c5288e272476cec3023373b95f5169"

@@ -31,7 +31,32 @@ export function createApp() {
   const app = new Hono();
   const mcp = mcpRoutes(db, config, mcpEvents, () => draining);
 
-  app.route("/api/watch", watchRoutes(db, config, hub, () => draining));
+  const watch = watchRoutes(db, config, () => draining, process.env.WATCH_PUBLISHER_SHA256);
+  app.route("/api/watch", watch.app);
+  app.get("/watch/pair", c => {
+    c.header("Cache-Control", "no-store");
+    c.header("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+    return c.html(`<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>Pair Sarf</title><h2>Pair Sarf</h2>
+      <p>Paste the same 15-minute code once in Now and once in Reply. Never enter an agent token.</p>
+      <input id="code" type="password" autocomplete="off" maxlength="16" placeholder="16-character code">
+      <button id="pair">Pair</button><p id="error"></p>
+      <script>document.getElementById("pair").onclick=function(){
+        var code=document.getElementById("code").value.trim();
+        if(/^[a-zA-Z0-9_-]{16}$/.test(code))location.href="pebblejs://close#"+code;
+        else document.getElementById("error").textContent="Check the code.";
+      }</script>`);
+  });
+  for (const name of ["sarf-now.pbw", "sarf-reply.pbw"]) {
+    const path = fileURLToPath(new URL("../watch/" + name, import.meta.url));
+    app.get("/watch/" + name, async (c, next) => {
+      await next();
+      c.header("Content-Type", "application/pbw");
+      c.header("Content-Disposition", 'attachment; filename="' + name + '"');
+      c.header("X-Content-Type-Options", "nosniff");
+      c.header("Cache-Control", "no-cache");
+    }, serveStatic({ path }));
+  }
   app.route("/", healthRoutes(() => draining));
   app.route("/api/auth", authRoutes(db, config));
   app.route("/api/ring", ringIngestRoutes(db, config, hub, () => draining));
@@ -45,6 +70,7 @@ export function createApp() {
   app.get("*", serveStatic({ path: webIndex }));
 
   const expirationInterval = setInterval(() => {
+    watch.sweep();
     void expirePendingDeliveries(db, config).catch((error) => console.error("expiration cleanup failed", error));
   }, 60_000);
   return {
