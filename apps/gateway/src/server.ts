@@ -1,3 +1,4 @@
+import { watchRoutes } from "./routes/watch.js";
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import { serveStatic } from "@hono/node-server/serve-static";
@@ -26,6 +27,7 @@ export function createApp() {
   let draining = false;
   const app = new Hono();
 
+  app.route("/api/watch", watchRoutes(db, config, hub, () => draining));
   app.route("/", healthRoutes(() => draining));
   app.route("/api/auth", authRoutes(db, config));
   app.route("/api/ring", ringIngestRoutes(db, config, hub, () => draining));

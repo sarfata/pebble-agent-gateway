@@ -295,3 +295,84 @@ describe("gateway integration", () => {
     expect(result.deliveries[0].agent_kind).toBe("codex");
   });
 });
+
+import { watchRoutes } from "../src/routes/watch.js";
+describe("watch scenes",()=>{
+ it("isolates devices and queues one encrypted response to the publisher",async()=>{
+  const {db,config,agentToken,ringToken,keypair}=seed();
+  const app=watchRoutes(db,config,new DeliveryStreamHub(),()=>false);
+  const req=(path:string,token:string,data?:unknown)=>app.request("/"+path,{
+    method:data?"POST":"GET",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(data)});
+  const card={ring:"ring_test",title:"Train?",choices:["Later"],ttl:90,scene:[["clock",0,1,200,70,"ffffff",5,""]]};
+  expect((await req("now",agentToken)).status).toBe(401);
+  expect((await req("publish",ringToken,card)).status).toBe(401);
+  db.prepare("insert into users (id,email,password_hash,role,created_at) values ('other','b@example.com','hash','admin','now')").run();
+  db.prepare("insert into rings (id,user_id,name,ingest_token_hash,created_at) values ('foreign','other','second',?,'now')").run(hashToken("secret",config.tokenPepper));
+  expect((await req("publish",agentToken,{...card,ring:"foreign"})).status).toBe(404);
+  expect((await req("publish",agentToken,{...card,ttl:0})).status).toBe(400);
+  const send=async()=> (await (await req("publish",agentToken,card)).json() as {id:string}).id;
+  const old=await send(),id=await send();
+  expect(await (await req("now","secret")).json()).toBeNull();
+  expect(await (await req("now",ringToken)).json()).toMatchObject({id,title:"Train?"});
+  const reply=(id:string,choice:number)=>req("reply",ringToken,{id,choice});
+  expect((await reply(old,0)).status).toBe(409);
+  expect((await reply(id,2)).status).toBe(400);
+  expect((await reply(id,0)).status).toBe(202);
+  expect((await reply(id,0)).status).toBe(409);
+  const rows=db.prepare("select id from agent_deliveries").all() as {id:number}[];
+  expect(rows).toHaveLength(1);
+  const claimed=claimDelivery(db,config,{id:"agt_test",user_id:"usr_test",kind:"codex",name:"Codex"},rows[0].id);
+  if(claimed.status!==200)throw Error("claim");
+  expect(decryptEnvelope<any>(claimed.encrypted_payload,keypair.privateKey).transcript).toContain("Later");
+  const next=await send();
+  expect((await req("reply",ringToken,{id:next,voice:"In ten minutes"})).status).toBe(202);
+  await send();
+  vi.useFakeTimers();
+  try {vi.advanceTimersByTime(91000);expect(await (await req("now",ringToken)).json()).toBeNull();}finally{vi.useRealTimers();db.close();}
+ });
+});
+
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import { createRequire } from "node:module";
+it("runs the actual phone JS against a local Hono relay, including replacement during reply",async()=>{
+ const {db,config,agentToken,ringToken}=seed();
+ const app=watchRoutes(db,config,new DeliveryStreamHub(),()=>false);
+ const file=new URL("../../../watch/src/pkjs/index.js",import.meta.url);
+ const examples=createRequire(file)("./examples.js");
+ const callbacks:Record<string,Function>={};
+ let screen:any, pending:Promise<void>|undefined;
+ class XHR {
+  url="";method="";headers:Record<string,string>={};status=0;responseText="";onload!:()=>void;
+  open(method:string,url:string){this.url=url.split("/api/watch")[1];this.method=method;}
+  setRequestHeader(k:string,v:string){this.headers[k]=v;}
+  send(body:string|null){
+    pending=(async()=>{
+     const r=await app.request(this.url,{method:this.method,headers:this.headers,body});
+     this.status=r.status;this.responseText=await r.text();this.onload();
+    })();
+  }
+ }
+ runInNewContext(readFileSync(file,"utf8"),{
+   require:(s:string)=>s==="./config"?{face:false,base:"https://test.invalid"}:examples,
+   XMLHttpRequest:XHR,localStorage:{getItem:()=>ringToken},
+   Pebble:{addEventListener:(k:string,f:Function)=>callbacks[k]=f,sendAppMessage:(s:any)=>screen=s}
+ });
+ async function publish(i:number){
+   const r=await app.request("/publish",{method:"POST",headers:{Authorization:"Bearer "+agentToken,"Content-Type":"application/json"},body:JSON.stringify({...examples[i],ring:"ring_test"})});
+   expect(r.status).toBe(200);
+ }
+ await publish(0);callbacks.ready();await pending;
+ expect(screen.SCENE).toContain("Gare de Lyon");
+ const old=screen.ID;
+ await publish(1);callbacks.appmessage({payload:{ID:old,PICK:0}});await pending;
+ expect(screen.STATUS).toBe("Replaced");
+ callbacks.ready();await pending;
+ expect(screen.A).toBe("More detail");
+ callbacks.appmessage({payload:{ID:screen.ID,PICK:0}});await pending;
+ expect(screen.STATUS).toBe("Queued");
+ await publish(2);callbacks.ready();await pending;
+ callbacks.appmessage({payload:{ID:screen.ID,VOICE:"Give me a summary"}});await pending;
+ expect(screen.STATUS).toBe("Queued");
+ db.close();
+});

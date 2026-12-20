@@ -13,12 +13,13 @@ import { logInfo, logWarn } from "../logger.js";
 import { encryptAppPayload } from "../crypto/app-payload.js";
 import { publishNtfyReply } from "../ntfy.js";
 
-export async function enqueueRingMessage(db: Db, config: GatewayConfig, hub: DeliveryStreamHub, ring: AuthRing, input: RingIngestRequest) {
+export async function enqueueRingMessage(db: Db, config: GatewayConfig, hub: DeliveryStreamHub, ring: AuthRing, input: RingIngestRequest, recipient?: import("../routing.js").AgentConnectorRow) {
   const now = new Date();
   const expiresAt = new Date(now.getTime() + config.messageTtlMinutes * 60_000).toISOString();
   const eventId = `evt_${nanoid(21)}`;
   const payloadBytes = Buffer.byteLength(JSON.stringify(input));
-  const routing = routeConnectors(db, ring.user_id, input.transcript, input.trigger);
+  if (recipient && recipient.user_id !== ring.user_id) throw new Error("recipient mismatch");
+  const routing = recipient ? { agents: [recipient], targetHint: recipient.kind } : routeConnectors(db, ring.user_id, input.transcript, input.trigger);
 
   const existing = db.prepare(`select id, expires_at from ring_events where ring_id = ? and source_message_id = ?`)
     .get(ring.id, input.message_id) as { id: string; expires_at: string } | undefined;

@@ -1,0 +1,8 @@
+build/
+.lock*
+*.log
+node_modules/
+package.json
+src/c/config.h
+src/pkjs/config.js
+dist/
