@@ -79,7 +79,7 @@ export function watchRoutes(db:Db, config:GatewayConfig, draining:()=>boolean, p
   app.use("*",bodyLimit({maxSize:8192}));
   app.post("/invite",c=>{
     const code=nanoid(16);
-    invite={digest:hash(code),expires:now()+900,used:new Set()};
+    invite={digest:hash(code),expires:now()+86_400,used:new Set()};
     return c.json({code,expires:invite.expires});
   });
   app.post("/pair",async c=>{

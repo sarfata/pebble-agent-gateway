@@ -308,6 +308,28 @@ async function paired(){
  const pair=async(scope:string)=>(await (await req("pair",code,{scope})).json() as {token:string}).token;
  return {db,app,sweep,req,code,ringToken,agentToken,face:await pair("now"),device:await pair("reply")};
 }
+it.each(["now","reply"])("expires an unused %s scope exactly 24 hours after issue",async scope=>{
+ const {db,req,sweep,face,device}=await paired();
+ vi.useFakeTimers();
+ try {
+   const start=Math.floor(Date.now()/1000)*1000;
+   vi.setSystemTime(start);
+   const {code,expires}=await (await req("invite",publisher,{})).json() as {code:string,expires:number};
+   const end=start+86_400_000;
+   expect(expires).toBe(end/1000);
+   vi.setSystemTime(end-1000);
+   sweep();
+   const other=scope==="now"?"reply":"now";
+   expect((await req("pair",code,{scope:other})).status).toBe(200);
+   expect((await req("pair",code,{scope:other})).status).toBe(401);
+   vi.setSystemTime(end);
+   expect((await req("pair",code,{scope})).status).toBe(401);
+   vi.setSystemTime(end+1000);
+   sweep();
+   expect((await req("pair",code,{scope})).status).toBe(401);
+   expect((await req("now",scope==="now"?face:device)).status).toBe(200);
+ }finally{vi.useRealTimers();db.close();}
+});
 it("isolates watch scopes, protects replies, expires and revokes",async()=>{
  const {db,req,sweep,face,device,code,ringToken,agentToken}=await paired();
  const card={title:"Train?",choices:["Later"],ttl:90,scene:[["clock",0,1,200,70,"ffffff",5,""]]};

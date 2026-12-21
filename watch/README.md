@@ -1,6 +1,6 @@
 # Sarf Now + Sarf Reply • Time 2 (emery), v0.3
 
-Install /watch/sarf-now.pbw and /watch/sarf-reply.pbw from https://pebble-agent-gateway.fly.dev. Set Reply as a Quick Launch shortcut. On the private Mac run `node watch/publish.mjs invite` from the repo root. Paste the same 15-minute code once per app into each Pebble Settings → Pair page; reopen the apps. The Now credential can only read. Reply reads and submits a choice or dictated text (hold Select; dictation uses Pebble). Pairing again replaces that scope. Credentials last 90 days in phone localStorage; use a trusted phone. Run `node watch/publish.mjs revoke` to invalidate both and clear the card.
+Install /watch/sarf-now.pbw and /watch/sarf-reply.pbw from https://pebble-agent-gateway.fly.dev. Set Reply as a Quick Launch shortcut. On the private Mac run `node watch/publish.mjs invite` from the repo root. Paste the same 24-hour code once per app into each Pebble Settings → Pair page; reopen the apps. A new invite, revocation or gateway restart invalidates the pending code. Issuing an invite does not change existing pairings. The Now credential can only read. Reply reads and submits a choice or dictated text (hold Select; dictation uses Pebble). Pairing again replaces that scope. Credentials last 90 days in phone localStorage; use a trusted phone. Run `node watch/publish.mjs revoke` to invalidate both and clear the card.
 
 ## Single-owner Fly pilot
 
