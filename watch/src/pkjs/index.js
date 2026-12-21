@@ -25,7 +25,7 @@ function request(path,data,done){
  x.onload=function(){busy=false;
   if(x.status===409)return status('Replaced');
   if(x.status!==200 && x.status!==202)return status(x.status===401?'Check pairing':'Relay unavailable');
-  try{done(JSON.parse(x.responseText));}catch(e){status('Invalid response');}
+  try{done(JSON.parse(x.responseText),x.status);}catch(e){status('Invalid response');}
  };
  x.onerror=x.ontimeout=function(){busy=false;status(data?'Unconfirmed':'Offline');};
  x.send(data?JSON.stringify(data):null);
@@ -33,13 +33,13 @@ function request(path,data,done){
 function sync(){
  request('now',null,paint);
 }
-Pebble.addEventListener('ready',function(){sync();if(cfg.face)setInterval(sync,120000);});
+Pebble.addEventListener('ready',function(){sync();if(cfg.face){setTimeout(sync,6000);setInterval(sync,120000);}});
 Pebble.addEventListener('appmessage',function(e){
  var p=e.payload;
  if(cfg.face)return;
  var d={id:p.ID};
  if(p.VOICE)d.voice=p.VOICE;else d.choice=p.PICK;
- request('reply',d,function(r){status(r.queued?'Queued':'Not queued');});
+ request('reply',d,function(r,code){status(code===202 && r.queued===true?'Queued':'Not queued');});
 });
 Pebble.addEventListener('showConfiguration',function(){
  Pebble.openURL(cfg.base+'/watch/pair');

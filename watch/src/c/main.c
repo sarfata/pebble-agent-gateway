@@ -5,7 +5,8 @@ static Layer *canvas;
 static char id[25], title[40], options[4][24], scene[2100], status[36];
 static int pick, count;
 static uint32_t until;
-static bool sending;
+static bool sending,queued;
+static AppTimer *deadline,*expiry;
 static DictationSession *mic;
 static const char *fonts[]={FONT_KEY_GOTHIC_14_BOLD,FONT_KEY_GOTHIC_18_BOLD,FONT_KEY_GOTHIC_24_BOLD,FONT_KEY_GOTHIC_28_BOLD,FONT_KEY_BITHAM_42_BOLD,FONT_KEY_LECO_60_NUMBERS_AM_PM,FONT_KEY_LECO_36_BOLD_NUMBERS};
 static void box(GContext *c,GRect r,GColor col,int radius){
@@ -21,9 +22,27 @@ static void draw(Layer *l,GContext *c){
  time_t t=time(NULL); char clock[12],mins[16];
  strftime(clock,sizeof(clock),clock_is_24h_style()?"%H:%M":"%I:%M",localtime(&t));
  box(c,layer_get_bounds(l),GColorBlack,0);
+ if(FACE && (!active() || status[0])){
+   struct tm *local=localtime(&t);
+   BatteryChargeState battery=battery_state_service_peek();
+   char date[28],power[28];
+   strftime(date,sizeof(date),"%a, %b %d",local);
+   snprintf(power,sizeof(power),"%s %u%%",battery.is_charging?"Charging":"Battery",(unsigned)battery.charge_percent);
+   coast(c,local->tm_hour,clock,date,power,status,"");
+   return;
+ }
+ if(queued){
+   box(c,GRect(72,58,56,56),GColorCyan,28);
+   graphics_context_set_stroke_width(c,6);
+   graphics_context_set_stroke_color(c,GColorBlack);
+   graphics_draw_line(c,GPoint(86,86),GPoint(96,96));
+   graphics_draw_line(c,GPoint(96,96),GPoint(114,76));
+   label(c,146,190,3,PAPER,"Queued");
+   return;
+ }
  if(!active()){
    text(c,GRect(0,46,200,82),GColorWhite,5,clock);
-   text(c,GRect(0,139,200,40),GColorCyan,1,status[0]?status:"All quiet");
+   text(c,GRect(0,139,200,40),GColorCyan,1,status[0]?status:"No pending reply");
    return;
  }
  if(FACE){
@@ -56,19 +75,42 @@ static void draw(Layer *l,GContext *c){
 }
 static void refresh(void){layer_mark_dirty(canvas);}
 static void set_status(const char *s){snprintf(status,sizeof(status),"%s",s);refresh();}
+static void expired(void *ctx){expiry=NULL;refresh();}
+static void timeout(void *ctx){
+ deadline=NULL;
+ set_status(sending?"Unconfirmed":"Offline");
+ sending=false;
+}
+static void cancel_deadline(void){
+ if(deadline)app_timer_cancel(deadline);
+ deadline=NULL;
+}
+static void finish(void *ctx){window_stack_pop_all(true);}
+static void battery_changed(BatteryChargeState state){refresh();}
 static const char *field(DictionaryIterator *it,uint32_t k){
  Tuple *v=dict_find(it,k);return v && v->type==TUPLE_CSTRING?v->value->cstring:"";
 }
 static void receive(DictionaryIterator *it,void *ctx){
+ if(queued)return;
  const char *result=field(it,MESSAGE_KEY_STATUS);
  if(*result){
+   cancel_deadline();
+   if(!FACE && sending && !strcmp(result,"Queued")){
+     queued=true;
+     id[0]=0;
+     app_timer_register(1300,finish,NULL);
+   }
    sending=false;
-   if(!strcmp(result,"Queued") || !strcmp(result,"Replaced"))id[0]=0;
+   if(!strcmp(result,"Replaced"))id[0]=0;
    set_status(result);return;
  }
  Tuple *expires=dict_find(it,MESSAGE_KEY_END);
  if(!expires || expires->length!=4)return;
+ cancel_deadline();
  until=expires->value->uint32;
+ if(expiry)app_timer_cancel(expiry);
+ uint32_t now=(uint32_t)time(NULL);
+ expiry=until>now?app_timer_register((until-now)*1000,expired,NULL):NULL;
  snprintf(id,sizeof(id),"%s",field(it,MESSAGE_KEY_ID));
  snprintf(title,sizeof(title),"%s",field(it,MESSAGE_KEY_TITLE));
  snprintf(scene,sizeof(scene),"%s",field(it,MESSAGE_KEY_SCENE));
@@ -95,6 +137,7 @@ static void respond(const char *voice){
  if(voice)dict_write_cstring(out,MESSAGE_KEY_VOICE,voice);
  else dict_write_uint8(out,MESSAGE_KEY_PICK,pick);
  sending=app_message_outbox_send()==APP_MSG_OK;
+ if(sending)deadline=app_timer_register(15000,timeout,NULL);
  set_status(sending?"Sending...":"Not sent");
 }
 static void dictated(DictationSession *s,DictationSessionStatus st,char *words,void *ctx){
@@ -116,7 +159,7 @@ static void clicks(void *ctx){
  window_long_click_subscribe(BUTTON_ID_SELECT,550,speak,NULL);
 }
 static void tick(struct tm *tm,TimeUnits changed){refresh();}
-static void failed(DictionaryIterator *it,AppMessageResult reason,void *ctx){sending=false;set_status("Not sent");}
+static void failed(DictionaryIterator *it,AppMessageResult reason,void *ctx){cancel_deadline();sending=false;set_status("Not sent");}
 int main(void){
  win=window_create();canvas=window_get_root_layer(win);
  window_set_background_color(win,GColorBlack);
@@ -127,6 +170,8 @@ int main(void){
  app_message_register_inbox_received(receive);app_message_register_outbox_failed(failed);
  app_message_open(3000,512);
  tick_timer_service_subscribe(MINUTE_UNIT,tick);
+ if(FACE)battery_state_service_subscribe(battery_changed);
+ deadline=app_timer_register(15000,timeout,NULL);
  app_event_loop();
  if(mic)dictation_session_destroy(mic);
  window_destroy(win);

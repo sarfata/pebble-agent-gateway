@@ -1,10 +1,10 @@
-# Sarf Now + Sarf Reply • Time 2 (emery), v0.3
+# Sarf Now + Sarf Reply • Time 2 (emery), v0.4
 
 Install /watch/sarf-now.pbw and /watch/sarf-reply.pbw from https://pebble-agent-gateway.fly.dev. Set Reply as a Quick Launch shortcut. On the private Mac run `node watch/publish.mjs invite` from the repo root. Paste the same 24-hour code once per app into each Pebble Settings → Pair page; reopen the apps. A new invite, revocation or gateway restart invalidates the pending code. Issuing an invite does not change existing pairings. The Now credential can only read. Reply reads and submits a choice or dictated text (hold Select; dictation uses Pebble). Pairing again replaces that scope. Credentials last 90 days in phone localStorage; use a trusted phone. Run `node watch/publish.mjs revoke` to invalidate both and clear the card.
 
 ## Single-owner Fly pilot
 
-No account or ring integration. The publisher is a dedicated random 256-bit bearer stored in ~/.config/pebble-agent-gateway/sarf-publisher (0600), verified against WATCH_PUBLISHER_SHA256 in Fly config. No credential in the bundles. Use only non-sensitive previews. Cards are held in memory for one machine, cleared by restart; the face polls every two minutes when active, Reply fetches on launch. Not a time-critical alert system. No background calendar or weather collection.
+No account or ring integration. The publisher is a dedicated random 256-bit bearer stored in ~/.config/pebble-agent-gateway/sarf-publisher (0600), verified against WATCH_PUBLISHER_SHA256 in Fly config. No credential in the bundles. Use only non-sensitive previews. Cards are held in memory for one machine, cleared by restart; Now fetches on launch, after six seconds and every two minutes thereafter. Without a live card it shows local Headlands art, date, time and watch battery; the footer reports pairing and connection problems. Reply fetches on launch and closes 1.3 seconds after confirmed queueing only. Queued means accepted by the relay, not read. Not a time-critical alert system. No background calendar or weather collection.
 
 From the repo root run `node watch/publish.mjs publish card.json`, then `node watch/publish.mjs inbox` for **untrusted input only**. Replies are encrypted at rest with the gateway app key for one hour, independent of the agent execution queue. No command execution or automatic permissions. Acknowledge after reading with `node watch/publish.mjs ack ID`. The existing ring listener does not read this inbox.
 

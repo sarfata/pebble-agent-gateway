@@ -121,9 +121,9 @@ static void lighthouse(GContext *c){
   rect(c,167,72,2,6,DEEP);
 }
 
-static void coast(GContext *c,int hour,const char *clock,const char *title,const char *footer){
+static void coast(GContext *c,int hour,const char *clock,const char *title,const char *detail,const char *footer,const char *conditions){
   bool night=hour<6||hour>=20,low=hour<8||hour>=17;
-  bool rain=!strcmp(weather,"rain"),grey=rain||!strcmp(weather,"cloudy");
+  bool rain=!strcmp(conditions,"rain"),grey=rain||!strcmp(conditions,"cloudy");
   GColor sky=night?DEEP:grey?RGB(555555):low?RGB(5500aa):RGB(0055aa);
   GColor mid=night?RGB(0000aa):grey?RGB(5555aa):low?RGB(aa55aa):RGB(00aaff);
   GColor rim=night?RGB(5555aa):grey?RGB(aaaaaa):low?RGB(ff5555):RGB(55ffff);
@@ -183,7 +183,7 @@ static void coast(GContext *c,int hour,const char *clock,const char *title,const
   label(c,12,194,1,PAPER,title);
   text(c,GRect(0,23,200,60),DEEP,4,clock);
   text(c,GRect(0,20,200,60),PAPER,4,clock);
-  label(c,195,192,2,PAPER,context);
+  label(c,195,192,2,PAPER,detail);
   label(c,217,192,0,light,footer);
 }
 
@@ -193,7 +193,7 @@ static bool draw_face(GContext *c,const char *clock,struct tm *tm,const char *ti
   if(countdown)snprintf(footer,sizeof(footer),DEMO?"DEMO  /  IN %s MIN":"IN %s MIN",mins);
   else strftime(footer,sizeof(footer),DEMO?"DEMO  /  %a %d %b":"%a %d %b",tm);
   if(!strcmp(style,"comic"))comic(c,clock,title,footer);
-  else if(!strcmp(style,"coast"))coast(c,tm->tm_hour,clock,title,footer);
+  else if(!strcmp(style,"coast"))coast(c,tm->tm_hour,clock,title,context,footer,weather);
   else return false;
   return true;
 }
