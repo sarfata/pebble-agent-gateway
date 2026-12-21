@@ -1,6 +1,12 @@
-# Sarf Now + Sarf Reply • Time 2 (emery), Now v0.5 / Reply v0.4
+# Sarf Now + Sarf Reply • Time 2 (emery), v0.6
 
 Install /watch/sarf-now.pbw and /watch/sarf-reply.pbw from https://pebble-agent-gateway.fly.dev. Set Reply as a Quick Launch shortcut. On the private Mac run `node watch/publish.mjs invite` from the repo root. Paste the same 24-hour code once per app into each Pebble Settings → Pair page; reopen the apps. A new invite, revocation or gateway restart invalidates the pending code. Issuing an invite does not change existing pairings. The Now credential can only read. Reply reads and submits a choice or dictated text (hold Select; dictation uses Pebble). Pairing again replaces that scope. Credentials last 90 days in phone localStorage; use a trusted phone. Run `node watch/publish.mjs revoke` to invalidate both and clear the card.
+
+## Message Sarf
+
+Already paired? Update both apps in place; same UUIDs, storage keys and scopes. Open Reply without a question and press Select to dictate. With a question, hold Up to start an independent message instead. Short Up/Down and Select still choose an answer; hold Select for a voice answer. In review, Up/Down page, Select advances to the next page or sends on the last page. Back discards the draft before submission. The system microphone requires a working Pebble phone connection and dictation service. Drafts are RAM-only: a failure leaves the text for retry, but closing loses it. An unconfirmed response may have reached the relay; retry the same draft rather than starting over. Queued does not mean read or acted upon.
+
+POST /api/watch/message accepts only the Reply bearer, a 16–32 character URL-safe nonce and one line of voice text (relay: 240 UTF-16 units, no controls or formatting; watch: 240 UTF-8 bytes). No card ID, choice or action. Up to five new messages per rolling minute; 40 pending inbox entries stop new standalone submissions. A 24-hour keyed receipt permits safe resubmission after lost confirmation, even after publisher acknowledgement. A new dictation is a new message. Payloads are untrusted voice in the same encrypted inbox as replies, never authorization. Sending does not answer, dismiss or replace any card.
 
 ## Single-owner Fly pilot
 

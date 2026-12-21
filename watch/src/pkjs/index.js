@@ -15,7 +15,7 @@ function request(path,data,done){
  var token=path==='pair'?data.code:localStorage.getItem('sarf-v3');
  if(path==='pair')data={scope:cfg.face?'now':'reply'};
  if(!token){status('Pair on phone');return;}
- if(busy)return;
+ if(busy){if(data)status('Busy - retry');return;}
  busy=true;
  var x=new XMLHttpRequest();
  x.open(data?'POST':'GET',cfg.base+'/api/watch/'+path,true);
@@ -23,7 +23,9 @@ function request(path,data,done){
  x.setRequestHeader('Authorization','Bearer '+token);
  x.setRequestHeader('Content-Type','application/json');
  x.onload=function(){busy=false;
-  if(x.status===409)return status('Replaced');
+  if(x.status===409)return status(path==='message'?'Dictate again':'Replaced');
+  if(x.status===429)return status('Wait a minute');
+  if(x.status===400)return status('Check text');
   if(x.status!==200 && x.status!==202)return status(x.status===401?'Check pairing':'Relay unavailable');
   try{done(JSON.parse(x.responseText),x.status);}catch(e){status('Invalid response');}
  };
@@ -37,6 +39,12 @@ Pebble.addEventListener('ready',function(){sync();if(cfg.face){setTimeout(sync,6
 Pebble.addEventListener('appmessage',function(e){
  var p=e.payload;
  if(cfg.face){if(p.SYNC)sync();return;}
+ if(p.NONCE){
+  request('message',{nonce:p.NONCE,voice:p.VOICE},function(r,code){
+   status(code===202 && r.queued===true && /^[a-zA-Z0-9_-]{16}$/.test(r.id)?'Queued':'Not queued');
+  });
+  return;
+ }
  var d={id:p.ID};
  if(p.VOICE)d.voice=p.VOICE;else d.choice=p.PICK;
  request('reply',d,function(r,code){status(code===202 && r.queued===true?'Queued':'Not queued');});

@@ -397,6 +397,9 @@ it("runs the actual phone JS against a local Hono relay, including replacement d
  expect(screen.SCENE).toContain("Gare de Lyon");
  expect(screen).toMatchObject({STYLE:"comic",CONTEXT:"Gare de Lyon",COUNTDOWN:"yes"});
  const old=screen.ID;
+ callbacks.appmessage({payload:{NONCE:"1234567890abcdef",VOICE:"L’été à Paris"}});await pending;
+ expect(screen.STATUS).toBe("Queued");
+ expect((await (await req("inbox",publisher)).json() as any).untrustedReplies[0].answer).toBe("L’été à Paris");
  await publish(1);callbacks.appmessage({payload:{ID:old,PICK:0}});await pending;
  expect(screen.STATUS).toBe("Replaced");
  callbacks.ready();await pending;
@@ -450,5 +453,36 @@ it("allows one publisher response only to the latest pending watch reply",async(
    body:JSON.stringify({...card,replyTo:revoked})})).status).toBe(409);
  await req("revoke",publisher,{});
  expect((await respond(revoked)).status).toBe(409);
+ db.close();
+});
+
+it("keeps standalone messages private, bounded, idempotent after ack and separate from cards",async()=>{
+ const {db,config,req,device,face,ringToken,agentToken,code}=await paired();
+ const msg={nonce:"1234567890abcdef",voice:"Café à l’île demain ?"};
+ for(const token of [publisher,face,ringToken,agentToken,code,"unknown-device"])
+   expect((await req("message",token,msg)).status).toBe(401);
+ for(const voice of [" ","a\nb","a\u0000b","\u202etest","x".repeat(241),"\ud800"])
+   expect((await req("message",device,{...msg,voice})).status).toBe(400);
+ expect((await req("message",device,{...msg,id:"fake"})).status).toBe(400);
+ const card={title:"Question",choices:["OK"],ttl:300,scene:[["clock",0,0,200,60,"ffffff",5,""]]};
+ const live=await (await req("publish",publisher,card)).json() as {id:string};
+ const r=await req("message",device,msg);
+ expect(r.status).toBe(202);
+ const receipt=await r.json() as {id:string};
+ expect(receipt).toEqual({queued:true,id:expect.stringMatching(/^[a-zA-Z0-9_-]{16}$/)});
+ expect((await (await req("now",face)).json() as any).id).toBe(live.id);
+ expect(await (await req("inbox",publisher)).json()).toEqual({untrustedReplies:[
+   {id:receipt.id,title:"Message Sarf",answer:msg.voice,at:expect.any(Number),source:"voice"}
+ ]});
+ for(const table of ["watch_inbox","watch_receipts"])
+   expect(JSON.stringify(db.prepare("select * from "+table).all())).not.toContain("Café");
+ expect((await req("ack",publisher,{id:receipt.id})).status).toBe(200);
+ const restarted=watchRoutes(db,config,()=>false,hashMessage(publisher)).app;
+ expect(await (await restarted.request("/message",{method:"POST",headers:{Authorization:"Bearer "+device},body:JSON.stringify(msg)})).json()).toEqual(receipt);
+ expect(await (await req("inbox",publisher)).json()).toEqual({untrustedReplies:[]});
+ expect((await req("message",device,{...msg,voice:"changed"})).status).toBe(409);
+ expect((await req("reply",device,{id:live.id,choice:0})).status).toBe(202);
+ for(let i=1;i<=5;i++)expect((await req("message",device,{...msg,nonce:msg.nonce+i})).status).toBe(i===5?429:202);
+ expect((await req("respond",publisher,{...card,replyTo:live.id})).status).toBe(200);
  db.close();
 });

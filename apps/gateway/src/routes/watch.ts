@@ -27,6 +27,11 @@ const card = z.object({
 const reply = z.object({id:label(32), choice:z.number().int().min(0).max(2).optional(),
   voice:z.string().trim().min(1).max(240).optional()}).refine(x=>(x.choice===undefined)!==(x.voice===undefined));
 
+const message = z.object({
+  nonce:z.string().regex(/^[a-zA-Z0-9_-]{16,32}$/),
+  voice:z.string().min(1).max(240).regex(/^[^\p{C}\p{Zl}\p{Zp}]+$/u).trim().min(1)
+}).strict();
+
 // Single-owner pilot: entirely separate from ring ingestion and agent execution.
 // No tables, keys, or bearer tokens shared with dashboard identities.
 export function watchRoutes(db:Db, config:GatewayConfig, draining:()=>boolean, publisher?:string) {
@@ -44,8 +49,12 @@ export function watchRoutes(db:Db, config:GatewayConfig, draining:()=>boolean, p
     create table if not exists watch_inbox (
       id text primary key, payload text not null, expires integer not null
     );
+    create table if not exists watch_receipts (
+      nonce text primary key, digest text not null, id text not null, at integer not null
+    );
   `);
   function sweep(){
+    db.prepare("delete from watch_receipts where at<=?").run(now()-86400);
     if(slot && slot.expires<=now()) slot=undefined;
     if(invite && invite.expires<=now()) invite=undefined;
     db.prepare("delete from watch_devices where expires<=?").run(now());
@@ -71,9 +80,9 @@ export function watchRoutes(db:Db, config:GatewayConfig, draining:()=>boolean, p
     if(route==="pair"){
       if(!invite || invite.expires<=now() || !constantTimeEqual(invite.digest,hash(token)))
         return c.json({error:"invalid code"},401);
-    }else if(route==="now" || route==="reply"){
+    }else if(route==="now" || route==="reply" || route==="message"){
       const device=db.prepare("select scope from watch_devices where digest=? and expires>?").get(hash(token),now()) as {scope:string}|undefined;
-      if(!device || (route==="reply" && device.scope!=="reply")) return c.json({error:"unauthorized"},401);
+      if(!device || (route!=="now" && device.scope!=="reply")) return c.json({error:"unauthorized"},401);
     }else if(!constantTimeEqual(hashMessage(token),publisher)) return c.json({error:"unauthorized"},401);
     await next();
   });
@@ -115,6 +124,28 @@ export function watchRoutes(db:Db, config:GatewayConfig, draining:()=>boolean, p
     return c.json({id:slot.id,expires:slot.expires});
   });
   app.get("/now",c=>c.json(slot && slot.expires>now()?slot:null));
+  // Keep a keyed receipt beyond inbox acknowledgement. No card or replyTo mutation.
+  const enqueueMessage=db.transaction(({nonce,voice}:z.infer<typeof message>)=>{
+    const at=now();
+    const digest=hash(nonce+":"+voice);
+    const prior=db.prepare("select id,digest from watch_receipts where nonce=?").get(nonce) as {id:string,digest:string}|undefined;
+    if(prior) return prior.digest===digest ? prior.id : "conflict";
+    if(db.prepare("select 1 from watch_receipts where at>? limit 1 offset 4").get(at-60)
+      || db.prepare("select 1 from watch_inbox where expires>? limit 1 offset 39").get(at))return "busy";
+    const id=nanoid(16);
+    const payload=encryptAppConfig(config,{id,title:"Message Sarf",answer:voice,source:"voice",at});
+    db.prepare("insert into watch_inbox values (?,?,?)").run(id,payload,at+3600);
+    db.prepare("insert into watch_receipts values (?,?,?,?)").run(nonce,digest,id,at);
+    return id;
+  });
+  app.post("/message",async c=>{
+    const p=message.safeParse(await c.req.json().catch(()=>null));
+    if(!p.success)return c.json({error:"invalid message"},400);
+    const id=enqueueMessage(p.data);
+    if(id==="conflict")return c.json({error:id},409);
+    if(id==="busy")return c.json({error:id},429);
+    return c.json({queued:true,id},202);
+  });
   app.post("/reply",async c=>{
     const p=reply.safeParse(await c.req.json().catch(()=>null));
     if(!p.success) return c.json({error:"invalid reply"},400);

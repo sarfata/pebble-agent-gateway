@@ -32,7 +32,7 @@ static const uint8_t digits[][12]={
   {0x3c,0x7e,0xe7,0xe7,0xe7,0xff,0xff,0x7f,0x07,0x3e,0x7c,0x78}
 };
 
-static void print_time(GContext *c,const char *clock){
+static void print_time(GContext *c,const char *clock,int dy){
   // Registration offset, key plate, then the split-tone fill.
   static const int origins[]={5,46,87,108,149};
   for(int plate=0;plate<3;plate++){
@@ -40,7 +40,7 @@ static void print_time(GContext *c,const char *clock){
     for(int i=0;i<5;i++){
       for(int row=0;row<12;row++){
         int x=origins[i]+(11-row)+(plate==0?3:0);
-        int y=61+5*row+(plate==0?6:0);
+        int y=61+dy+5*row+(plate==0?6:0);
         uint8_t mask=i==2?((row==3||row==4||row==8||row==9)?0xe0:0):digits[clock[i]-'0'][row];
         GColor fill=plate==0?RGB(aa0055):plate==1?INK:i==2?RGB(ffff00):row<8?PAPER:row<10?RGB(aaffff):RGB(55ffff);
         for(int k=0;k<8;){
@@ -71,9 +71,21 @@ static void comic(GContext *c,const char *clock,const char *title,const char *de
     gpath_draw_filled(c,path);
     gpath_destroy(path);
   }
+  if(!detail){
+    print_time(c,clock,2);
+    box(c,GRect(46,164,116,43),INK,12);
+    box(c,GRect(42,159,116,43),INK,12);
+    box(c,GRect(46,163,108,35),PAPER,9);
+    label(c,180,102,2,INK,title);
+    if(*footer){
+      rect(c,0,208,200,20,INK);
+      label(c,217,198,0,PAPER,footer);
+    }
+    return;
+  }
   box(c,GRect(5,7,190,37),INK,6);
   label(c,25,182,2,PAPER,title);
-  print_time(c,clock);
+  print_time(c,clock,0);
 
   // Speech balloon and tail.
   box(c,GRect(9,155,186,69),INK,12);
@@ -145,8 +157,13 @@ static void coast(GContext *c,int hour,const char *clock,const char *title,const
     int r=18-i*i/7;
     rect(c,112-r,sun+2*i,2*r,2,light);
   }
+  if(!detail && night){
+    graphics_context_set_fill_color(c,mid);
+    graphics_fill_circle(c,GPoint(119,91),14);
+  }
   for(int i=0;i<(grey?7:3);i++){
     int x=i*73%230-24,y=76+i*17%31;
+    if(!detail && i==1)x-=18;
     GColor cloud=grey?RGB(aaaaaa):night?mid:low?RGB(ffaaaa):PAPER;
     rect(c,x,y,50,4,cloud);
     rect(c,x+14,y-4,25,4,cloud);
@@ -180,11 +197,43 @@ static void coast(GContext *c,int hour,const char *clock,const char *title,const
   }
   lighthouse(c);
   sailboat(c);
+  if(!detail){
+    text(c,GRect(0,-4,200,77),DEEP,5,clock);
+    text(c,GRect(0,-7,200,77),PAPER,5,clock);
+    int dy=*footer?0:4;
+    text(c,GRect(1,184+dy,130,30),PAPER,2,title);
+    label(c,218,198,0,light,footer);
+    return;
+  }
   label(c,12,194,1,PAPER,title);
   text(c,GRect(0,23,200,60),DEEP,4,clock);
   text(c,GRect(0,20,200,60),PAPER,4,clock);
   label(c,195,192,2,PAPER,detail);
   label(c,217,192,0,light,footer);
+}
+
+// A small enamel cell; use the watch service value, not a forecast.
+static void power_mark(GContext *c,BatteryChargeState state,bool pop,bool alert){
+  int x=pop?78:134,y=pop?19:alert?194:198;
+  GColor bg=pop?INK:DEEP;
+  GColor accent=state.is_charging?RGB(ffff00):state.charge_percent<=20?RGB(ff5555):RGB(55ffff);
+  if(pop){
+    box(c,GRect(x-7,y-6,58,27),INK,7);
+    for(int i=0;i<3;i++){
+      rect(c,x-26+i*3,y+i*7,11,3,INK);
+      rect(c,x+59-i*3,y+i*7,11,3,INK);
+    }
+  }
+  box(c,GRect(x,y,41,15),PAPER,3);
+  rect(c,x+41,y+5,3,5,PAPER);
+  rect(c,x+2,y+2,37,11,bg);
+  int w=35*state.charge_percent/100;
+  if(w)rect(c,x+3,y+3,w,9,accent);
+  for(int i=1;i<5;i++)rect(c,x+3+i*7,y+3,1,9,bg);
+  if(state.is_charging){
+    rect(c,x+18,y+4,5,7,bg);
+    rect(c,x+16,y+6,9,3,bg);
+  }
 }
 
 static bool draw_face(GContext *c,const char *clock,struct tm *tm,const char *title,const char *mins){
