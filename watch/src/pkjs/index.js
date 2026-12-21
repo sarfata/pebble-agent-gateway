@@ -36,7 +36,7 @@ function sync(){
 Pebble.addEventListener('ready',function(){sync();if(cfg.face){setTimeout(sync,6000);setInterval(sync,120000);}});
 Pebble.addEventListener('appmessage',function(e){
  var p=e.payload;
- if(cfg.face)return;
+ if(cfg.face){if(p.SYNC)sync();return;}
  var d={id:p.ID};
  if(p.VOICE)d.voice=p.VOICE;else d.choice=p.PICK;
  request('reply',d,function(r,code){status(code===202 && r.queued===true?'Queued':'Not queued');});

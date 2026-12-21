@@ -42,3 +42,16 @@ test('Now checks again shortly after launch, then resumes normal polling',()=>{
  p.answer(401,{});
  assert.equal(p.screens[2].STATUS,'Check pairing');
 });
+test('Native relaunch requests current state, never a cached prompt',()=>{
+ const p=phone(true);
+ const card={id:'live',title:'question',choices:['Yes'],scene:[],expires:2000000000,face:{style:'comic',context:'Test'}};
+ p.answer(200,card);
+ assert.equal(p.screens[0].STYLE,'comic');
+ p.events.appmessage({payload:{SYNC:1}});
+ p.answer(200,null);
+ assert.equal(p.screens[1].ID,'');
+ assert.equal(p.screens[1].END,0);
+ p.events.appmessage({payload:{SYNC:1}});
+ p.answer(401,{});
+ assert.equal(p.screens[2].STATUS,'Check pairing');
+});

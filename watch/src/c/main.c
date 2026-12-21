@@ -6,6 +6,9 @@ static char id[25], title[40], options[4][24], scene[2100], status[36];
 static int pick, count;
 static uint32_t until;
 static bool sending,queued;
+// Only this preference crosses launches. A prompt must be confirmed by /now.
+enum { PREF_COMIC = 1 };
+static bool prefer_comic;
 static AppTimer *deadline,*expiry;
 static DictationSession *mic;
 static const char *fonts[]={FONT_KEY_GOTHIC_14_BOLD,FONT_KEY_GOTHIC_18_BOLD,FONT_KEY_GOTHIC_24_BOLD,FONT_KEY_GOTHIC_28_BOLD,FONT_KEY_BITHAM_42_BOLD,FONT_KEY_LECO_60_NUMBERS_AM_PM,FONT_KEY_LECO_36_BOLD_NUMBERS};
@@ -22,13 +25,14 @@ static void draw(Layer *l,GContext *c){
  time_t t=time(NULL); char clock[12],mins[16];
  strftime(clock,sizeof(clock),clock_is_24h_style()?"%H:%M":"%I:%M",localtime(&t));
  box(c,layer_get_bounds(l),GColorBlack,0);
- if(FACE && (!active() || status[0])){
+ if(FACE && !active()){
    struct tm *local=localtime(&t);
    BatteryChargeState battery=battery_state_service_peek();
    char date[28],power[28];
    strftime(date,sizeof(date),"%a, %b %d",local);
    snprintf(power,sizeof(power),"%s %u%%",battery.is_charging?"Charging":"Battery",(unsigned)battery.charge_percent);
-   coast(c,local->tm_hour,clock,date,power,status,"");
+   if(prefer_comic)comic(c,clock,date,power,status);
+   else coast(c,local->tm_hour,clock,date,power,status,"");
    return;
  }
  if(queued){
@@ -101,11 +105,18 @@ static void receive(DictionaryIterator *it,void *ctx){
      app_timer_register(1300,finish,NULL);
    }
    sending=false;
-   if(!strcmp(result,"Replaced"))id[0]=0;
+   if(FACE || !strcmp(result,"Replaced"))id[0]=0;
    set_status(result);return;
  }
  Tuple *expires=dict_find(it,MESSAGE_KEY_END);
- if(!expires || expires->length!=4)return;
+ if(!expires)return;
+ // An empty response can encode zero as a short integer.
+ if(!*field(it,MESSAGE_KEY_ID)){
+   cancel_deadline();
+   if(expiry)app_timer_cancel(expiry);
+   expiry=NULL;id[0]=0;until=0;set_status("");return;
+ }
+ if(expires->length!=4)return;
  cancel_deadline();
  until=expires->value->uint32;
  if(expiry)app_timer_cancel(expiry);
@@ -118,6 +129,13 @@ static void receive(DictionaryIterator *it,void *ctx){
    snprintf(style,sizeof(style),"%s",field(it,MESSAGE_KEY_STYLE));
    snprintf(context,sizeof(context),"%s",field(it,MESSAGE_KEY_CONTEXT));
    snprintf(weather,sizeof(weather),"%s",field(it,MESSAGE_KEY_WEATHER));
+   if(active() && context[0] && (!strcmp(style,"comic") || !strcmp(style,"coast"))){
+     bool next=!strcmp(style,"comic");
+     if(next!=prefer_comic){
+       prefer_comic=next;
+       persist_write_bool(PREF_COMIC,next);
+     }
+   }
    countdown=!strcmp(field(it,MESSAGE_KEY_COUNTDOWN),"yes");
  }
  count=pick=0;
@@ -159,19 +177,37 @@ static void clicks(void *ctx){
  window_long_click_subscribe(BUTTON_ID_SELECT,550,speak,NULL);
 }
 static void tick(struct tm *tm,TimeUnits changed){refresh();}
-static void failed(DictionaryIterator *it,AppMessageResult reason,void *ctx){cancel_deadline();sending=false;set_status("Not sent");}
+static void connection(bool connected){
+ if(!connected){
+   id[0]=0;
+   cancel_deadline();
+   set_status("Offline");
+   return;
+ }
+ DictionaryIterator *out=NULL;
+ if(app_message_outbox_begin(&out)==APP_MSG_OK){
+   dict_write_uint8(out,MESSAGE_KEY_SYNC,1);
+   app_message_outbox_send();
+ }
+}
+static void failed(DictionaryIterator *it,AppMessageResult reason,void *ctx){if(!FACE){cancel_deadline();sending=false;set_status("Not sent");}}
 int main(void){
  win=window_create();canvas=window_get_root_layer(win);
  window_set_background_color(win,GColorBlack);
  layer_set_update_proc(canvas,draw);
  if(!FACE){window_set_click_config_provider(win,clicks);mic=dictation_session_create(256,dictated,NULL);}
- strcpy(status,"Connecting...");
+ if(FACE)prefer_comic=persist_exists(PREF_COMIC) && persist_read_bool(PREF_COMIC);
+ else strcpy(status,"Connecting...");
  window_stack_push(win,false);
  app_message_register_inbox_received(receive);app_message_register_outbox_failed(failed);
  app_message_open(3000,512);
  tick_timer_service_subscribe(MINUTE_UNIT,tick);
  if(FACE)battery_state_service_subscribe(battery_changed);
  deadline=app_timer_register(15000,timeout,NULL);
+ if(FACE){
+   connection_service_subscribe((ConnectionHandlers){.pebble_app_connection_handler=connection});
+   connection(connection_service_peek_pebble_app_connection());
+ }
  app_event_loop();
  if(mic)dictation_session_destroy(mic);
  window_destroy(win);

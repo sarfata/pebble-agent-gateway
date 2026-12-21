@@ -1,10 +1,10 @@
-# Sarf Now + Sarf Reply • Time 2 (emery), v0.4
+# Sarf Now + Sarf Reply • Time 2 (emery), Now v0.5 / Reply v0.4
 
 Install /watch/sarf-now.pbw and /watch/sarf-reply.pbw from https://pebble-agent-gateway.fly.dev. Set Reply as a Quick Launch shortcut. On the private Mac run `node watch/publish.mjs invite` from the repo root. Paste the same 24-hour code once per app into each Pebble Settings → Pair page; reopen the apps. A new invite, revocation or gateway restart invalidates the pending code. Issuing an invite does not change existing pairings. The Now credential can only read. Reply reads and submits a choice or dictated text (hold Select; dictation uses Pebble). Pairing again replaces that scope. Credentials last 90 days in phone localStorage; use a trusted phone. Run `node watch/publish.mjs revoke` to invalidate both and clear the card.
 
 ## Single-owner Fly pilot
 
-No account or ring integration. The publisher is a dedicated random 256-bit bearer stored in ~/.config/pebble-agent-gateway/sarf-publisher (0600), verified against WATCH_PUBLISHER_SHA256 in Fly config. No credential in the bundles. Use only non-sensitive previews. Cards are held in memory for one machine, cleared by restart; Now fetches on launch, after six seconds and every two minutes thereafter. Without a live card it shows local Headlands art, date, time and watch battery; the footer reports pairing and connection problems. Reply fetches on launch and closes 1.3 seconds after confirmed queueing only. Queued means accepted by the relay, not read. Not a time-critical alert system. No background calendar or weather collection.
+No account or ring integration. The publisher is a dedicated random 256-bit bearer stored in ~/.config/pebble-agent-gateway/sarf-publisher (0600), verified against WATCH_PUBLISHER_SHA256 in Fly config. No credential in the bundles. Use only non-sensitive previews. Cards are held in memory for one machine, cleared by restart; Now fetches on launch, after six seconds and every two minutes thereafter. Now stores only a style bit on the watch, never prompt text, choices, context or scene. A live illustrated card selects the style. Without a verified live card it shows the last illustration (Headlands by default), date, time and watch battery; the footer reports pairing and connection problems. Reply fetches on launch and closes 1.3 seconds after confirmed queueing only. Queued means accepted by the relay, not read. Not a time-critical alert system. No background calendar or weather collection.
 
 From the repo root run `node watch/publish.mjs publish card.json`, then `node watch/publish.mjs inbox` for **untrusted input only**. Replies are encrypted at rest with the gateway app key for one hour, independent of the agent execution queue. No command execution or automatic permissions. Acknowledge after reading with `node watch/publish.mjs ack ID`. The existing ring listener does not read this inbox.
 
@@ -21,7 +21,7 @@ Add an optional top-level `face` alongside `scene`. The layout uses the card tit
 - **Ink Rush** — `"face":{"style":"comic","context":"Gare de Lyon","countdown":true}`. Hand-built slanted digits with three print plates and a speech balloon.
 - **Headlands** — `"face":{"style":"coast","context":"NW 16 kt / G22","weather":"clear"}`. The watch picks day (08–17), low sun (06–08 and 17–20), or night (20–06) by local hour, not astronomical sunrise. Weather is supplied by the publisher: clear (default), cloudy or rain. No forecast service or location access.
 
-Both layouts show the date by default. Set `countdown:true` only when expiry is the event time; the footer counts down whole minutes rounded up. On expiry the regular idle screen takes over.
+Both layouts show the date by default. Set `countdown:true` only when expiry is the event time; the footer counts down whole minutes rounded up. On expiry, disconnect, failed authorization or an empty response, the same illustration shows local information instead. A launch or reconnect asks the phone for fresh state; no offline prompt replay. Changes while continuously connected are visible at the next poll.
 
 ## Checks and inspiration
 

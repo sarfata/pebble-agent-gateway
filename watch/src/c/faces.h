@@ -54,7 +54,7 @@ static void print_time(GContext *c,const char *clock){
   }
 }
 
-static void comic(GContext *c,const char *clock,const char *title,const char *footer){
+static void comic(GContext *c,const char *clock,const char *title,const char *detail,const char *footer){
   rect(c,0,0,200,228,RGB(ff5555));
   graphics_context_set_fill_color(c,RGB(aa0055));
   for(int y=0;y<232;y+=6)
@@ -83,7 +83,7 @@ static void comic(GContext *c,const char *clock,const char *title,const char *fo
     rect(c,32+i/2,136+i,3+i,1,INK);
     if(i>=7)rect(c,36+i/2,136+i,i-6,1,PAPER);
   }
-  label(c,170,167,3,INK,context);
+  label(c,170,167,3,INK,detail);
   label(c,199,167,1,RGB(aa0055),footer);
 }
 
@@ -192,7 +192,7 @@ static bool draw_face(GContext *c,const char *clock,struct tm *tm,const char *ti
   if(!style[0]||!context[0])return false;
   if(countdown)snprintf(footer,sizeof(footer),DEMO?"DEMO  /  IN %s MIN":"IN %s MIN",mins);
   else strftime(footer,sizeof(footer),DEMO?"DEMO  /  %a %d %b":"%a %d %b",tm);
-  if(!strcmp(style,"comic"))comic(c,clock,title,footer);
+  if(!strcmp(style,"comic"))comic(c,clock,title,context,footer);
   else if(!strcmp(style,"coast"))coast(c,tm->tm_hour,clock,title,context,footer,weather);
   else return false;
   return true;
