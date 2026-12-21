@@ -306,7 +306,7 @@ async function paired(){
     method:data?"POST":"GET",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(data)});
  const {code}=await (await req("invite",publisher,{})).json() as {code:string};
  const pair=async(scope:string)=>(await (await req("pair",code,{scope})).json() as {token:string}).token;
- return {db,app,sweep,req,code,ringToken,agentToken,face:await pair("now"),device:await pair("reply")};
+ return {db,config,app,sweep,req,code,ringToken,agentToken,face:await pair("now"),device:await pair("reply")};
 }
 it.each(["now","reply"])("expires an unused %s scope exactly 24 hours after issue",async scope=>{
  const {db,req,sweep,face,device}=await paired();
@@ -409,5 +409,46 @@ it("runs the actual phone JS against a local Hono relay, including replacement d
  expect(screen.STATUS).toBe("Queued");
  await publish(3);callbacks.ready();await pending;
  expect(screen).toMatchObject({STYLE:"coast",WEATHER:"rain",COUNTDOWN:"yes"});
+ db.close();
+});
+
+it("allows one publisher response only to the latest pending watch reply",async()=>{
+ const {db,config,req,face,device}=await paired();
+ const card={title:"Test",choices:["Tap"],ttl:90,scene:[["clock",0,1,200,70,"ffffff",5,""]]};
+ const publish=async()=> (await (await req("publish",publisher,card)).json() as {id:string}).id;
+ const respond=(replyTo:string,token=publisher)=>req("respond",token,{...card,replyTo});
+ const tap=async()=>{
+   const id=await publish();
+   expect(await (await req("reply",device,{id,choice:0})).json()).toEqual({id,queued:true});
+   return id;
+ };
+ const id=await tap();
+ for(const token of [face,device])expect((await respond(id,token)).status).toBe(401);
+ expect((await respond("wrong")).status).toBe(409);
+ const results=await Promise.all([respond(id),respond(id)]);
+ expect(results.map(r=>r.status).sort()).toEqual([200,409]);
+ const next=await results.find(r=>r.ok)!.json() as {id:string};
+ expect(next.id).not.toBe(id);
+ expect(await (await req("now",face)).json()).toMatchObject({id:next.id});
+ expect((await req("reply",device,{id:next.id,voice:"Tap"})).status).toBe(202);
+ expect(await (await req("inbox",publisher)).json()).toMatchObject({untrustedReplies:[
+   {id,source:"choice",answer:"Tap"},{id:next.id,source:"voice",answer:"Tap"}
+ ]});
+ expect((await respond(id)).status).toBe(409);
+ await req("ack",publisher,{id:next.id});
+ expect((await respond(next.id)).status).toBe(409);
+ const stale=await tap(),newer=await publish();
+ expect((await respond(stale)).status).toBe(409);
+ expect(await (await req("now",face)).json()).toMatchObject({id:newer});
+ const expired=await tap();
+ db.prepare("update watch_inbox set expires=0 where id=?").run(expired);
+ expect((await respond(expired)).status).toBe(409);
+ const revoked=await tap();
+ const restarted=watchRoutes(db,config,()=>false,hashMessage(publisher)).app;
+ expect((await restarted.request("/respond",{method:"POST",
+   headers:{Authorization:"Bearer "+publisher,"Content-Type":"application/json"},
+   body:JSON.stringify({...card,replyTo:revoked})})).status).toBe(409);
+ await req("revoke",publisher,{});
+ expect((await respond(revoked)).status).toBe(409);
  db.close();
 });

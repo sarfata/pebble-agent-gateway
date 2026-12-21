@@ -35,6 +35,7 @@ export function watchRoutes(db:Db, config:GatewayConfig, draining:()=>boolean, p
   const hash = (s:string)=>hashToken(s,config.tokenPepper);
   type Slot = Omit<z.infer<typeof card>,"ttl"> & {id:string,expires:number};
   let slot:Slot|undefined;
+  let replyTo:string|undefined;
   let invite:{digest:string,expires:number,used:Set<string>}|undefined;
   db.exec(`
     create table if not exists watch_devices (
@@ -93,13 +94,22 @@ export function watchRoutes(db:Db, config:GatewayConfig, draining:()=>boolean, p
     return c.json({token});
   });
   app.post("/revoke",c=>{
-    invite=slot=undefined;
+    invite=slot=replyTo=undefined;
     db.prepare("delete from watch_devices").run();
     return c.json({ok:true});
   });
-  app.post("/publish",async c=>{
-    const p=card.safeParse(await c.req.json().catch(()=>null));
+  app.on("POST",["/publish","/respond"],async c=>{
+    const input=await c.req.json().catch(()=>null);
+    const p=card.safeParse(input);
     if(!p.success) return c.json({error:"invalid scene"},400);
+    // No awaits from this guard through slot replacement. Only the last
+    // consumed card in this process can be answered, once and before ack.
+    if(c.req.path.endsWith("/respond")){
+      if(!replyTo || input.replyTo!==replyTo ||
+          !db.prepare("select 1 from watch_inbox where id=? and expires>?").get(replyTo,now()))
+        return c.json({error:"stale"},409);
+    }
+    replyTo=undefined;
     const {ttl,...body}=p.data;
     slot={...body,id:nanoid(16),expires:now()+ttl};
     return c.json({id:slot.id,expires:slot.expires});
@@ -111,10 +121,11 @@ export function watchRoutes(db:Db, config:GatewayConfig, draining:()=>boolean, p
     if(!slot || slot.id!==p.data.id || slot.expires<=now()) return c.json({error:"stale"},409);
     const answer=p.data.voice ?? slot.choices[p.data.choice!];
     if(!answer) return c.json({error:"unknown option"},400);
-    const data={id:slot.id,title:slot.title,answer,at:now()};
+    const data={id:slot.id,title:slot.title,answer,source:p.data.voice===undefined?"choice":"voice",at:now()};
     db.prepare("insert into watch_inbox values (?,?,?)").run(slot.id,encryptAppConfig(config,data),now()+3600);
+    replyTo=slot.id;
     slot=undefined;
-    return c.json({queued:true},202);
+    return c.json({queued:true,id:data.id},202);
   });
   app.get("/inbox",c=>{
     const rows=db.prepare("select payload from watch_inbox where expires>? order by rowid limit 50").all(now()) as {payload:string}[];
